@@ -50,6 +50,10 @@ processResources {
     }
 }
 
+tasks.named('jar', Jar) {
+    from('LICENSE')
+}
+
 tasks.withType(JavaCompile).configureEach {
     options.release = 25
     options.encoding = 'UTF-8'
