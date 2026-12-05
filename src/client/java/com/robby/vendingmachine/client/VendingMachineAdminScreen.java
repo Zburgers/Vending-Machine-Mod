@@ -448,7 +448,7 @@ public class VendingMachineAdminScreen extends AbstractContainerScreen<VendingMa
 
     @Override
     protected void extractLabels(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY) {
-        guiGraphics.text(this.font, this.title, this.titleLabelX, this.titleLabelY, 0xFFFFFF, false);
+        guiGraphics.text(this.font, this.title, this.titleLabelX, this.titleLabelY, 0xFFFFFFFF, false);
 
         switch (this.activeTab) {
             case STOCK -> renderStockLabels(guiGraphics);
@@ -459,18 +459,18 @@ public class VendingMachineAdminScreen extends AbstractContainerScreen<VendingMa
     }
 
     private void renderStockLabels(GuiGraphicsExtractor guiGraphics) {
-        guiGraphics.text(this.font, Component.literal("Stock Inventory"), 12, 32, 0xFFFFFF, false);
-        guiGraphics.text(this.font, Component.literal("Items for sale"), 12, 42, 0xA0FFA0, false);
+        guiGraphics.text(this.font, Component.literal("Stock Inventory"), 12, 32, 0xFFFFFFFF, false);
+        guiGraphics.text(this.font, Component.literal("Items for sale"), 12, 42, 0xFFA0FFA0, false);
 
-        guiGraphics.text(this.font, Component.literal("Output Tray"), 12, 112, 0xFFFFFF, false);
-        guiGraphics.text(this.font, Component.literal("Purchased items"), 12, 122, 0xFFB0B0, false);
+        guiGraphics.text(this.font, Component.literal("Output Tray"), 12, 112, 0xFFFFFFFF, false);
+        guiGraphics.text(this.font, Component.literal("Purchased items"), 12, 122, 0xFFFFB0B0, false);
 
-        guiGraphics.text(this.font, this.playerInventoryTitle, this.inventoryLabelX, this.inventoryLabelY, 0xFFFFFF, false);
+        guiGraphics.text(this.font, this.playerInventoryTitle, this.inventoryLabelX, this.inventoryLabelY, 0xFFFFFFFF, false);
     }
 
     private void renderSalesLabels(GuiGraphicsExtractor guiGraphics) {
-        guiGraphics.text(this.font, Component.literal("Sell"), 8, 18, 0xA0C8FF, false);
-        guiGraphics.text(this.font, Component.literal("Price"), 92, 18, 0xA0C8FF, false);
+        guiGraphics.text(this.font, Component.literal("Sell"), 8, 18, 0xFFA0C8FF, false);
+        guiGraphics.text(this.font, Component.literal("Price"), 92, 18, 0xFFA0C8FF, false);
 
         for (int saleIndex = 0; saleIndex < VendingMachineAdminMenu.SALE_SLOT_COUNT; saleIndex++) {
             int y = 34 + saleIndex * 26;
@@ -480,36 +480,36 @@ public class VendingMachineAdminScreen extends AbstractContainerScreen<VendingMa
                     Component.literal(String.valueOf(saleIndex + 1)),
                     158,
                     y,
-                    0xFFFFFF,
+                    0xFFFFFFFF,
                     false
             );
         }
 
-        guiGraphics.text(this.font, this.playerInventoryTitle, this.inventoryLabelX, this.inventoryLabelY, 0xFFFFFF, false);
+        guiGraphics.text(this.font, this.playerInventoryTitle, this.inventoryLabelX, this.inventoryLabelY, 0xFFFFFFFF, false);
     }
 
     private void renderCashboxLabels(GuiGraphicsExtractor guiGraphics) {
-        guiGraphics.text(this.font, Component.literal("Cashbox"), 12, 32, 0xFFFFFF, false);
-        guiGraphics.text(this.font, Component.literal("Payments collected"), 12, 44, 0xFFE0A0, false);
+        guiGraphics.text(this.font, Component.literal("Cashbox"), 12, 32, 0xFFFFFFFF, false);
+        guiGraphics.text(this.font, Component.literal("Payments collected"), 12, 44, 0xFFFFE0A0, false);
 
-        guiGraphics.text(this.font, this.playerInventoryTitle, this.inventoryLabelX, this.inventoryLabelY, 0xFFFFFF, false);
+        guiGraphics.text(this.font, this.playerInventoryTitle, this.inventoryLabelX, this.inventoryLabelY, 0xFFFFFFFF, false);
     }
 
     private void renderDisplayLabels(GuiGraphicsExtractor guiGraphics) {
-        guiGraphics.text(this.font, Component.literal("Display Settings"), 12, 32, 0xFFFFFF, false);
-        guiGraphics.text(this.font, Component.literal("Choose machine sign"), 12, 44, 0xA0C8FF, false);
+        guiGraphics.text(this.font, Component.literal("Display Settings"), 12, 32, 0xFFFFFFFF, false);
+        guiGraphics.text(this.font, Component.literal("Choose machine sign"), 12, 44, 0xFFA0C8FF, false);
 
         String signName = getSignName(this.menu.getSignPreset());
         int signTextWidth = this.font.width(signName);
 
-        guiGraphics.text(this.font, Component.literal("Sign Preset"), 20, 60, 0xFFE0A0, false);
+        guiGraphics.text(this.font, Component.literal("Sign Preset"), 20, 60, 0xFFFFE0A0, false);
 
         guiGraphics.text(
                 this.font,
                 Component.literal(signName),
                 (this.imageWidth - signTextWidth) / 2,
                 78,
-                0xFFFFFF,
+                0xFFFFFFFF,
                 false
         );
 
@@ -518,7 +518,7 @@ public class VendingMachineAdminScreen extends AbstractContainerScreen<VendingMa
                 Component.literal("Updates machine display live."),
                 16,
                 110,
-                0xAAAAAA,
+                0xFFAAAAAA,
                 false
         );
     }

@@ -38,7 +38,7 @@ public class VendingMachineConfigScreen extends AbstractContainerScreen<VendingM
                                 Component.literal("Close"),
                                 button -> this.onClose()
                         )
-                        .bounds(this.leftPos + 118, this.topPos + 258, 50, 20)
+                        .bounds(this.leftPos + 63, this.topPos + 258, 50, 20)
                         .build()
         );
     }
@@ -113,10 +113,10 @@ public class VendingMachineConfigScreen extends AbstractContainerScreen<VendingM
 
     @Override
     protected void extractLabels(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY) {
-        guiGraphics.text(this.font, this.title, this.titleLabelX, this.titleLabelY, 0xFFFFFF, false);
+        guiGraphics.text(this.font, this.title, this.titleLabelX, this.titleLabelY, 0xFFFFFFFF, false);
 
-        guiGraphics.text(this.font, Component.literal("Sell"), 8, 18, 0xA0C8FF, false);
-        guiGraphics.text(this.font, Component.literal("Price"), 92, 18, 0xA0C8FF, false);
+        guiGraphics.text(this.font, Component.literal("Sell"), 8, 18, 0xFFA0C8FF, false);
+        guiGraphics.text(this.font, Component.literal("Price"), 92, 18, 0xFFA0C8FF, false);
 
         for (int saleIndex = 0; saleIndex < VendingMachineConfigMenu.SALE_SLOT_COUNT; saleIndex++) {
             int y = 34 + saleIndex * 26;
@@ -126,12 +126,12 @@ public class VendingMachineConfigScreen extends AbstractContainerScreen<VendingM
                     Component.literal(String.valueOf(saleIndex + 1)),
                     158,
                     y,
-                    0xFFFFFF,
+                    0xFFFFFFFF,
                     false
             );
         }
 
-        guiGraphics.text(this.font, this.playerInventoryTitle, this.inventoryLabelX, this.inventoryLabelY, 0xFFFFFF, false);
+        guiGraphics.text(this.font, this.playerInventoryTitle, this.inventoryLabelX, this.inventoryLabelY, 0xFFFFFFFF, false);
     }
 
     private void drawConfigSlots(GuiGraphicsExtractor guiGraphics, int x, int y) {

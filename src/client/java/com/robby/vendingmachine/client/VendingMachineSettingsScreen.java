@@ -80,9 +80,9 @@ public class VendingMachineSettingsScreen extends AbstractContainerScreen<Vendin
 
     @Override
     protected void extractLabels(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY) {
-        guiGraphics.text(this.font, this.title, this.titleLabelX, this.titleLabelY, 0xFFFFFF, false);
+        guiGraphics.text(this.font, this.title, this.titleLabelX, this.titleLabelY, 0xFFFFFFFF, false);
 
-        guiGraphics.text(this.font, Component.literal("Display Sign"), 12, 28, 0xA0C8FF, false);
+        guiGraphics.text(this.font, Component.literal("Display Sign"), 12, 28, 0xFFA0C8FF, false);
 
         String signName = getSignName(this.menu.getSignPreset());
         int textWidth = this.font.width(signName);
@@ -92,7 +92,7 @@ public class VendingMachineSettingsScreen extends AbstractContainerScreen<Vendin
                 Component.literal(signName),
                 (this.imageWidth - textWidth) / 2,
                 48,
-                0xFFFFFF,
+                0xFFFFFFFF,
                 false
         );
     }

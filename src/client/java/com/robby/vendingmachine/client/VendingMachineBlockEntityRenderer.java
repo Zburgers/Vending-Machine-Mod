@@ -18,6 +18,7 @@ import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.Identifier;
+import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
@@ -26,10 +27,13 @@ import org.joml.Matrix4f;
 import org.jspecify.annotations.Nullable;
 
 public final class VendingMachineBlockEntityRenderer implements BlockEntityRenderer<VendingMachineBlockEntity, VendingMachineBlockEntityRenderer.State> {
-    private static final Identifier[] SIGNS = new Identifier[7];
-    static {
-        String[] names = {"ingots", "food", "tools", "ores", "blocks", "magic", "general"};
-        for (int i = 0; i < names.length; i++) SIGNS[i] = Identifier.fromNamespaceAndPath(VendingMachineMod.MOD_ID, "textures/sign/vendor_sign_" + names[i] + ".png");
+    private static final Identifier INGOTS = signTexture("ingots");
+    private static final Identifier FOOD = signTexture("food");
+    private static final Identifier TOOLS = signTexture("tools");
+    private static final Identifier[] SIGNS = {INGOTS, FOOD, TOOLS, INGOTS, FOOD, TOOLS, INGOTS};
+
+    private static Identifier signTexture(String name) {
+        return Identifier.fromNamespaceAndPath(VendingMachineMod.MOD_ID, "textures/sign/vendor_sign_" + name + ".png");
     }
 
     private final ItemModelResolver itemModelResolver;
@@ -77,7 +81,7 @@ public final class VendingMachineBlockEntityRenderer implements BlockEntityRende
             poseStack.translate(xs[i % 3], ys[i / 3], 14.85F / 16.0F);
             poseStack.mulPose(Axis.YP.rotationDegrees(180.0F));
             poseStack.scale(0.16F, 0.16F, 0.16F);
-            item.submit(poseStack, collector, state.lightCoords, OverlayTexture.NO_OVERLAY, 0);
+            item.submit(poseStack, collector, LightCoordsUtil.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, 0);
             poseStack.popPose();
         }
         poseStack.popPose();
@@ -94,7 +98,7 @@ public final class VendingMachineBlockEntityRenderer implements BlockEntityRende
     }
 
     private static void addVertex(VertexConsumer consumer, Matrix4f pose, float x, float y, float z, float u, float v) {
-        consumer.addVertex(pose, x, y, z).setColor(255,255,255,255).setUv(u,v).setOverlay(OverlayTexture.NO_OVERLAY).setLight(15728880).setNormal(0,0,1);
+        consumer.addVertex(pose, x, y, z).setColor(255,255,255,255).setUv(u,v).setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(0,0,1);
     }
 
     public static final class State extends BlockEntityRenderState {
