@@ -3,6 +3,7 @@ package com.robby.vendingmachine.blockentity;
 import com.robby.vendingmachine.VendingMachineMod;
 import com.robby.vendingmachine.registry.ModBlockEntities;
 import net.minecraft.core.BlockPos;
+import net.minecraft.util.Mth;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.entity.player.Player;
@@ -37,6 +38,8 @@ public class VendingMachineBlockEntity extends BlockEntity {
     public static final int CASHBOX_SLOTS = 9;
 
     public static final int DEFAULT_STOCK_STACK_LIMIT = 1024;
+    /** 9 stock slots x 3640 stays below Short.MAX_VALUE for the synced per-sale stock count. */
+    public static final int MAX_LOADED_STOCK_STACK_LIMIT = 3640;
 
     public static final int SIGN_PRESET_COUNT = 7;
 
@@ -605,7 +608,9 @@ public class VendingMachineBlockEntity extends BlockEntity {
     }
 
     private void readMachineData(ValueInput input) {
-        maxStockStackSize = input.getIntOr("MaxStockStackSize", maxStockStackSize);
+        // Saved values below 64 are kept for parity with the original; the clamp keeps edited data from
+        // blocking stock (<= 0) or overflowing the 16-bit per-sale stock count synced to the customer screen.
+        maxStockStackSize = Mth.clamp(input.getIntOr("MaxStockStackSize", maxStockStackSize), 1, MAX_LOADED_STOCK_STACK_LIMIT);
         signPreset = Math.floorMod(input.getIntOr("SignPreset", signPreset), SIGN_PRESET_COUNT);
         ownerName = input.getStringOr("OwnerName", ownerName);
         input.getString("OwnerUUID").ifPresent(uuid -> {

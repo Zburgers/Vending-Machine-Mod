@@ -28,7 +28,12 @@ public class SlotItemHandler extends Slot {
     @Override public ItemStack getItem() { return handler.getStackInSlot(handlerSlot); }
     @Override public void set(ItemStack stack) { handler.setStackInSlot(handlerSlot, stack); }
     @Override public boolean hasItem() { return !getItem().isEmpty(); }
-    @Override public ItemStack remove(int amount) { return handler.extractItem(handlerSlot, amount, false); }
+    /** Never hands out more than one vanilla stack: counts above the item's max stack size cannot be saved outside the machine. */
+    @Override public ItemStack remove(int amount) {
+        ItemStack current = getItem();
+        if (current.isEmpty()) return ItemStack.EMPTY;
+        return handler.extractItem(handlerSlot, Math.min(amount, current.getMaxStackSize()), false);
+    }
     @Override public boolean mayPlace(ItemStack stack) { return handler.isItemValid(handlerSlot, stack); }
     @Override public boolean mayPickup(Player player) { return !getItem().isEmpty(); }
     @Override public int getMaxStackSize() { return handler.getSlotLimit(handlerSlot); }

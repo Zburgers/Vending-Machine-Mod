@@ -50,7 +50,7 @@ processResources {
     }
 }
 
-tasks.named('jar', Jar) {
+tasks.matching { it.name in ['jar', 'sourcesJar'] }.configureEach {
     from('LICENSE')
 }
 

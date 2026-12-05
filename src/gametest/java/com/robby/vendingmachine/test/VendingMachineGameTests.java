@@ -3,6 +3,7 @@ package com.robby.vendingmachine.test;
 import com.mojang.authlib.GameProfile;
 import com.robby.vendingmachine.block.VendingMachineBlock;
 import com.robby.vendingmachine.blockentity.VendingMachineBlockEntity;
+import com.robby.vendingmachine.menu.VendingMachineAdminMenu;
 import com.robby.vendingmachine.registry.ModBlocks;
 import com.robby.vendingmachine.registry.ModItems;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
@@ -26,6 +27,7 @@ import net.minecraft.server.permissions.Permission;
 import net.minecraft.server.permissions.PermissionLevel;
 import net.minecraft.server.permissions.PermissionSet;
 import net.minecraft.util.ProblemReporter;
+import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.CraftingInput;
@@ -278,6 +280,51 @@ public final class VendingMachineGameTests {
         }
         helper.assertValueEqual(machine.getStockInventory().getStackInSlot(0).getCount(), 1023, "Original stock after outer abort");
         helper.assertTrue(machine.getStockInventory().getStackInSlot(1).isEmpty(), "Formerly empty slot after outer abort");
+        helper.succeed();
+    }
+
+    @GameTest
+    public void adminTakesAtMostOneVanillaStackFromLargeSlots(GameTestHelper helper) {
+        var machine = placeMachine(helper, new BlockPos(2, 2, 2));
+        var owner = helper.makeMockPlayer(net.minecraft.world.level.GameType.SURVIVAL);
+        machine.setOwner(owner);
+        machine.getStockInventory().setStackInSlot(0, new ItemStack(Items.DIAMOND, 1024));
+        var menu = new VendingMachineAdminMenu(1, owner.getInventory(), machine);
+        menu.setActiveTabIndex(VendingMachineAdminMenu.AdminTab.STOCK.ordinal());
+
+        menu.clicked(0, 0, ContainerInput.PICKUP, owner);
+        helper.assertValueEqual(menu.getCarried().getCount(), 64, "Left click takes one vanilla stack");
+        helper.assertValueEqual(machine.getStockInventory().getStackInSlot(0).getCount(), 960, "Remaining stock after left click");
+        menu.setCarried(ItemStack.EMPTY);
+
+        menu.clicked(0, 1, ContainerInput.PICKUP, owner);
+        helper.assertValueEqual(menu.getCarried().getCount(), 64, "Right click is capped too");
+        helper.assertValueEqual(machine.getStockInventory().getStackInSlot(0).getCount(), 896, "Remaining stock after right click");
+        menu.setCarried(ItemStack.EMPTY);
+
+        menu.clicked(0, 3, ContainerInput.SWAP, owner);
+        helper.assertValueEqual(owner.getInventory().getItem(3).getCount(), 64, "Hotbar swap into an empty slot takes one stack");
+        helper.assertValueEqual(machine.getStockInventory().getStackInSlot(0).getCount(), 832, "Remaining stock after swap");
+
+        menu.clicked(0, 3, ContainerInput.SWAP, owner);
+        helper.assertValueEqual(owner.getInventory().getItem(3).getCount(), 64, "Swap into an occupied hotbar slot is refused");
+        helper.assertValueEqual(machine.getStockInventory().getStackInSlot(0).getCount(), 832, "Stock unchanged by a refused swap");
+        helper.succeed();
+    }
+
+    @GameTest
+    public void loadedStockLimitIsClamped(GameTestHelper helper) {
+        var machine = placeMachine(helper, new BlockPos(2, 2, 2));
+        var registries = helper.getLevel().registryAccess();
+        var low = new CompoundTag();
+        low.putInt("MaxStockStackSize", -5);
+        machine.loadCustomOnly(TagValueInput.create(ProblemReporter.DISCARDING, registries, low));
+        helper.assertValueEqual(machine.getMaxStockStackSize(), 1, "Non-positive limit clamps to 1");
+        var high = new CompoundTag();
+        high.putInt("MaxStockStackSize", 100000);
+        machine.loadCustomOnly(TagValueInput.create(ProblemReporter.DISCARDING, registries, high));
+        helper.assertValueEqual(machine.getMaxStockStackSize(), VendingMachineBlockEntity.MAX_LOADED_STOCK_STACK_LIMIT,
+                "Huge limit clamps so synced stock counts fit in 16 bits");
         helper.succeed();
     }
 

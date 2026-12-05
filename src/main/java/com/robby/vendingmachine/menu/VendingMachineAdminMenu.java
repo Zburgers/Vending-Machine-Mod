@@ -247,7 +247,38 @@ public class VendingMachineAdminMenu extends AbstractContainerMenu {
             return;
         }
 
+        if (clickType == ContainerInput.SWAP && isHighStackSlot(slotId) && handleOversizedSwap(slotId, button, player)) {
+            return;
+        }
+
         super.clicked(slotId, button, clickType, player);
+    }
+
+    private static boolean isHighStackSlot(int slotId) {
+        return (slotId >= STOCK_START && slotId < OUTPUT_START) || (slotId >= CASHBOX_START && slotId < GHOST_START);
+    }
+
+    /**
+     * Vanilla's hotbar swap moves a slot's whole stack. Stock and cashbox slots can hold more than one
+     * vanilla stack, which the player inventory cannot save, so hand out at most one max-size stack.
+     * Returns true when the click was handled here.
+     */
+    private boolean handleOversizedSwap(int slotId, int button, Player player) {
+        Slot slot = this.slots.get(slotId);
+        ItemStack held = slot.getItem();
+        if (held.getCount() <= held.getMaxStackSize()) {
+            return false;
+        }
+        if (!slot.isActive() || !(button >= 0 && button < 9 || button == 40)) {
+            return true;
+        }
+        Inventory inventory = player.getInventory();
+        if (inventory.getItem(button).isEmpty() && slot.mayPickup(player)) {
+            ItemStack taken = slot.remove(held.getMaxStackSize());
+            inventory.setItem(button, taken);
+            slot.onTake(player, taken);
+        }
+        return true;
     }
 
     private void handleGhostSlotClick(int configSlot) {

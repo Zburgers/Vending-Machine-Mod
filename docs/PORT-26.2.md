@@ -16,10 +16,12 @@
 | Machine owner, sign and inventories in world saves and when moved as an item | Each populated slot stores a separate integer count and a count-1 stack with its components. Older 26.2 entries still load using the count inside the stack. Packed items carry the same data in `TypedEntityData`. | `machinePlacementOwnerStockSaleAndPersistence`, `largeStacksSurviveSaveAndPacking`, `legacyInventoryAndPartialDataStillLoad`, and the integrated world reopen in `VendingMachineClientTests` |
 | Client display of owner, sale config and inventory state | Block updates use the same slot format as saves. Vanilla menu packets encode item counts as VarInts. | Client GameTest checks 1024 stock and 999 price on open, followed by 1022 stock after purchase |
 | Crafting recipes and recipe advancements | Original recipes retained in 26.2 `data/vendingmachine/recipe` directory; 26.2 ingredient strings and recipe categories used | `allCraftingRecipesProduceTheirItems` matches and assembles each of the three recipes |
+| Taking items out of large stock and cashbox slots | The admin menu hands out at most one vanilla stack per pickup, throw or hotbar swap (matching the original handler's per-extract cap). Swapping into an occupied hotbar slot is refused while the machine slot holds more than one stack. | `adminTakesAtMostOneVanillaStackFromLargeSlots` |
 | Breaking a stocked machine | Player-break hook packs owner and inventory data into one dropped machine item; lower and upper block halves are removed together | `breakingMachineDropsPackedContents` checks one packed item and restores its four stock items |
 
 ## Deviations and known gaps
 
+- A saved stock limit is clamped to 1–3640 when loaded. Values below 64 still load as in the original; the cap keeps the per-sale stock count synced to the customer screen inside 16 bits (`loadedStockLimitIsClamped`).
 - The original repository includes image assets for only three of its seven selectable sign presets. Presets 0–2 use the upstream ingots, food and tools images. Presets 3–6 reuse those existing images (ores → ingots, blocks → food, magic → tools, general → ingots) to avoid missing textures. The selected preset itself still persists and synchronizes.
 - The upstream `README.md` mentions JEI support, but the checked-in project has no JEI integration code or runtime dependency; none was added.
 - Gameplay opens the tabbed admin screen. The standalone config and settings screens are reachable through registered menus, which the client GameTest opens from its server fixture.
