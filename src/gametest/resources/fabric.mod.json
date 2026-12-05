@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "vendingmachine-test",
+  "version": "0.2.1-beta+26.2",
+  "name": "Vending Machine Tests",
+  "environment": "*",
+  "entrypoints": {
+    "fabric-gametest": ["com.robby.vendingmachine.test.VendingMachineGameTests"],
+    "fabric-client-gametest": ["com.robby.vendingmachine.test.VendingMachineClientTests"]
+  },
+  "depends": {"fabricloader": ">=0.19.3", "minecraft": "26.2", "java": ">=25", "fabric-api": "*", "vendingmachine": "*"}
+}

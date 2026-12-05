@@ -1,5 +1,6 @@
 package com.robby.vendingmachine.blockentity;
 
+import com.robby.vendingmachine.VendingMachineMod;
 import com.robby.vendingmachine.registry.ModBlockEntities;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
@@ -8,13 +9,21 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
-import net.neoforged.neoforge.items.ItemStackHandler;
-import net.neoforged.neoforge.items.IItemHandler;
+import com.robby.vendingmachine.inventory.ItemStackHandler;
+import net.fabricmc.fabric.api.transfer.v1.item.ItemVariant;
+import net.fabricmc.fabric.api.transfer.v1.storage.Storage;
+import net.fabricmc.fabric.api.transfer.v1.storage.StorageView;
+import net.fabricmc.fabric.api.transfer.v1.transaction.TransactionContext;
+import net.minecraft.world.level.storage.ValueInput;
+import net.minecraft.world.level.storage.ValueOutput;
+import net.minecraft.world.level.storage.TagValueInput;
+import net.minecraft.util.ProblemReporter;
 import net.minecraft.core.component.DataComponents;
-import net.minecraft.world.item.component.CustomData;
+import net.minecraft.world.item.component.TypedEntityData;
 import com.robby.vendingmachine.registry.ModBlocks;
-import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.world.level.block.Block;
 
 import java.util.UUID;
@@ -56,7 +65,7 @@ public class VendingMachineBlockEntity extends BlockEntity {
     }
 
     private void syncToClient() {
-        if (level != null && !level.isClientSide) {
+        if (level != null && !level.isClientSide()) {
             level.sendBlockUpdated(
                     worldPosition,
                     getBlockState(),
@@ -66,71 +75,47 @@ public class VendingMachineBlockEntity extends BlockEntity {
         }
     }
 
-    private final IItemHandler automationItemHandler = new IItemHandler() {
-        @Override
-        public int getSlots() {
-            return stockInventory.getSlots();
-        }
+    public Storage<ItemVariant> getAutomationStorage() { return new AutomationStorage(); }
 
-        @Override
-        public ItemStack getStackInSlot(int slot) {
-            return stockInventory.getStackInSlot(slot);
-        }
-
-        @Override
-        public ItemStack insertItem(int slot, ItemStack stack, boolean simulate) {
-            if (stack.isEmpty()) {
-                return ItemStack.EMPTY;
+    private final class AutomationStorage implements Storage<ItemVariant> {
+        @Override public long insert(ItemVariant resource, long maxAmount, TransactionContext transaction) {
+            ItemStack incoming = resource.toStack((int)Math.min(Integer.MAX_VALUE, maxAmount));
+            if (!isAllowedAutomationStockItem(incoming)) return 0;
+            long remaining = maxAmount;
+            for (int slot = 0; slot < stockInventory.getSlots() && remaining > 0; slot++) {
+                ItemStack before = stockInventory.getStackInSlot(slot);
+                if (!before.isEmpty() && !resource.matches(before)) continue;
+                int offered = (int)Math.min(Integer.MAX_VALUE, remaining);
+                ItemStack remainder = stockInventory.insertItem(slot, resource.toStack(offered), true);
+                int accepted = offered - (remainder.isEmpty() ? 0 : remainder.getCount());
+                if (accepted > 0) {
+                    int slotIndex = slot;
+                    ItemStack prior = before.copy();
+                    transaction.addCloseCallback((context, result) -> {
+                        if (!result.wasCommitted()) stockInventory.setStackInSlot(slotIndex, prior);
+                    });
+                    stockInventory.insertItem(slot, resource.toStack(accepted), false);
+                    remaining -= accepted;
+                }
             }
-
-            if (!isAllowedAutomationStockItem(stack)) {
-                return stack;
+            return maxAmount - remaining;
+        }
+        @Override public long extract(ItemVariant resource, long maxAmount, TransactionContext transaction) { return 0; }
+        @Override public java.util.Iterator<StorageView<ItemVariant>> iterator() {
+            java.util.List<StorageView<ItemVariant>> views = new java.util.ArrayList<>();
+            for (int i = 0; i < stockInventory.getSlots(); i++) {
+                final int slot = i;
+                views.add(new StorageView<>() {
+                    @Override public long extract(ItemVariant resource, long amount, TransactionContext transaction) { return 0; }
+                    @Override public boolean isResourceBlank() { return stockInventory.getStackInSlot(slot).isEmpty(); }
+                    @Override public ItemVariant getResource() { return ItemVariant.of(stockInventory.getStackInSlot(slot)); }
+                    @Override public long getAmount() { return stockInventory.getStackInSlot(slot).getCount(); }
+                    @Override public long getCapacity() { return stockInventory.getSlotLimit(slot); }
+                });
             }
-
-            return stockInventory.insertItem(slot, stack, simulate);
+            return views.iterator();
         }
-
-        @Override
-        public ItemStack extractItem(int slot, int amount, boolean simulate) {
-            // Automation can fill the vending machine, but cannot pull from stock.
-            return ItemStack.EMPTY;
-        }
-
-        @Override
-        public int getSlotLimit(int slot) {
-            return stockInventory.getSlotLimit(slot);
-        }
-
-        @Override
-        public boolean isItemValid(int slot, ItemStack stack) {
-            return isAllowedAutomationStockItem(stack);
-        }
-    };
-
-    @Override
-    public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
-        CompoundTag tag = super.getUpdateTag(registries);
-        writeMachineData(tag, registries);
-        return tag;
     }
-
-    @Override
-    public void handleUpdateTag(CompoundTag tag, HolderLookup.Provider registries) {
-        super.handleUpdateTag(tag, registries);
-        readMachineData(tag, registries);
-    }
-
-    @Override
-    public ClientboundBlockEntityDataPacket getUpdatePacket() {
-        return ClientboundBlockEntityDataPacket.create(this);
-    }
-
-    @Override
-    public void onDataPacket(Connection connection, ClientboundBlockEntityDataPacket packet, HolderLookup.Provider registries) {
-        super.onDataPacket(connection, packet, registries);
-        readMachineData(packet.getTag(), registries);
-    }
-
     public static int getSellConfigSlot(int saleIndex) {
         return saleIndex * CONFIG_SLOTS_PER_SALE;
     }
@@ -245,11 +230,11 @@ public class VendingMachineBlockEntity extends BlockEntity {
     };
 
     private boolean isVendingMachineStack(ItemStack stack) {
-        return stack.is(ModBlocks.VENDING_MACHINE.get().asItem());
+        return stack.is(ModBlocks.VENDING_MACHINE.asItem());
     }
 
     public VendingMachineBlockEntity(BlockPos pos, BlockState blockState) {
-        super(ModBlockEntities.VENDING_MACHINE.get(), pos, blockState);
+        super(ModBlockEntities.VENDING_MACHINE, pos, blockState);
     }
 
     public ItemStackHandler getConfigInventory() {
@@ -260,9 +245,7 @@ public class VendingMachineBlockEntity extends BlockEntity {
         return stockInventory;
     }
 
-    public IItemHandler getAutomationItemHandler() {
-        return automationItemHandler;
-    }
+
 
     public ItemStackHandler getOutputInventory() {
         return outputInventory;
@@ -286,7 +269,7 @@ public class VendingMachineBlockEntity extends BlockEntity {
 
     public void setOwner(Player player) {
         this.ownerUuid = player.getUUID();
-        this.ownerName = player.getGameProfile().getName();
+        this.ownerName = player.getPlainTextName();
         setChanged();
     }
 
@@ -295,7 +278,7 @@ public class VendingMachineBlockEntity extends BlockEntity {
             return true;
         }
 
-        return player.getUUID().equals(ownerUuid) || player.hasPermissions(2);
+        return player.getUUID().equals(ownerUuid) || player.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_ADMIN);
     }
 
     public ItemStack getConfiguredSellStack(int saleIndex) {
@@ -348,43 +331,38 @@ public class VendingMachineBlockEntity extends BlockEntity {
         ItemStack payment = getConfiguredPriceStack(saleIndex);
 
         if (itemToSell.isEmpty() || payment.isEmpty()) {
-            player.displayClientMessage(
-                    net.minecraft.network.chat.Component.literal("This sale slot is not configured."),
-                    true
+            player.sendOverlayMessage(
+                    net.minecraft.network.chat.Component.literal("This sale slot is not configured.")
             );
             return false;
         }
 
         if (!hasItemInPlayerInventory(player, payment)) {
-            player.displayClientMessage(
+            player.sendOverlayMessage(
                     net.minecraft.network.chat.Component.literal(
                             "You need " + payment.getCount() + " x " + payment.getHoverName().getString() + "."
-                    ),
-                    true
+                    )
             );
             return false;
         }
 
         if (!hasStockItem(itemToSell)) {
-            player.displayClientMessage(
-                    net.minecraft.network.chat.Component.literal("This item is out of stock."),
-                    true
+            player.sendOverlayMessage(
+                    net.minecraft.network.chat.Component.literal("This item is out of stock.")
             );
             return false;
         }
 
         if (!canInsertIntoOutput(itemToSell)) {
-            player.displayClientMessage(
-                    net.minecraft.network.chat.Component.literal("The output tray is full."),
-                    true
+            player.sendOverlayMessage(
+                    net.minecraft.network.chat.Component.literal("The output tray is full.")
             );
             return false;
         }
 
         if (!canInsertIntoCashbox(payment)) {
-            player.displayClientMessage(
-                    net.minecraft.network.chat.Component.literal("The vending machine cashbox is full."),
-                    true
+            player.sendOverlayMessage(
+                    net.minecraft.network.chat.Component.literal("The vending machine cashbox is full.")
             );
             return false;
         }
@@ -396,11 +374,10 @@ public class VendingMachineBlockEntity extends BlockEntity {
 
         setChanged();
 
-        player.displayClientMessage(
+        player.sendOverlayMessage(
                 net.minecraft.network.chat.Component.literal(
                         "Purchased " + itemToSell.getCount() + " x " + itemToSell.getHoverName().getString() + "."
-                ),
-                true
+                )
         );
 
         return true;
@@ -558,102 +535,68 @@ public class VendingMachineBlockEntity extends BlockEntity {
     }
 
     public void saveToItemStack(ItemStack stack, HolderLookup.Provider registries) {
-        CompoundTag dataTag = new CompoundTag();
-
-        writeMachineData(dataTag, registries);
-
-        stack.set(DataComponents.BLOCK_ENTITY_DATA, CustomData.of(dataTag));
+        stack.set(DataComponents.BLOCK_ENTITY_DATA, TypedEntityData.of(getType(), saveCustomOnly(registries)));
     }
 
     public void loadFromItemStack(ItemStack stack, HolderLookup.Provider registries) {
-        CustomData customData = stack.get(DataComponents.BLOCK_ENTITY_DATA);
-
-        if (customData == null) {
-            return;
-        }
-
-        CompoundTag dataTag = customData.copyTag();
-
-        readMachineData(dataTag, registries);
-
+        TypedEntityData<?> customData = stack.get(DataComponents.BLOCK_ENTITY_DATA);
+        if (customData != null) customData.loadInto(this, registries);
         setChanged();
     }
 
-    private void writeMachineData(CompoundTag tag, HolderLookup.Provider registries) {
-        tag.putInt("MaxStockStackSize", maxStockStackSize);
-        tag.putInt("SignPreset", signPreset);
-        tag.put("ConfigInventory", configInventory.serializeNBT(registries));
-        tag.put("StockInventory", stockInventory.serializeNBT(registries));
-        tag.put("OutputInventory", outputInventory.serializeNBT(registries));
-        tag.put("CashboxInventory", cashboxInventory.serializeNBT(registries));
-
-        if (ownerUuid != null) {
-            tag.putUUID("OwnerUUID", ownerUuid);
-            tag.putString("OwnerName", ownerName == null ? "" : ownerName);
+    private void writeInventory(ValueOutput output, String key, ItemStackHandler inventory) {
+        ValueOutput.ValueOutputList items = output.childrenList(key);
+        for (int i = 0; i < inventory.getSlots(); i++) {
+            ItemStack stack = inventory.getStackInSlot(i);
+            if (stack.isEmpty()) continue;
+            ValueOutput entry = items.addChild();
+            entry.putInt("Slot", i);
+            entry.store("Stack", ItemStack.CODEC, stack);
         }
     }
 
-    private void readMachineData(CompoundTag tag, HolderLookup.Provider registries) {
-        if (tag.contains("MaxStockStackSize")) {
-            maxStockStackSize = tag.getInt("MaxStockStackSize");
-        }
-
-        if (tag.contains("SignPreset")) {
-            setSignPreset(tag.getInt("SignPreset"));
-        }
-
-        if (tag.contains("ConfigInventory")) {
-            CompoundTag configTag = tag.getCompound("ConfigInventory");
-
-            int savedSize = configTag.getInt("Size");
-
-            if (savedSize >= CONFIG_SLOTS) {
-                configInventory.deserializeNBT(registries, configTag);
-            } else {
-                ItemStackHandler oldConfig = new ItemStackHandler(savedSize);
-                oldConfig.deserializeNBT(registries, configTag);
-
-                if (savedSize > 0) {
-                    configInventory.setStackInSlot(getSellConfigSlot(0), oldConfig.getStackInSlot(0).copy());
-                }
-
-                if (savedSize > 1) {
-                    configInventory.setStackInSlot(getPriceConfigSlot(0), oldConfig.getStackInSlot(1).copy());
-                }
-
-                setChanged();
-            }
-        }
-
-        if (tag.contains("StockInventory")) {
-            stockInventory.deserializeNBT(registries, tag.getCompound("StockInventory"));
-        }
-
-        if (tag.contains("OutputInventory")) {
-            outputInventory.deserializeNBT(registries, tag.getCompound("OutputInventory"));
-        }
-
-        if (tag.contains("CashboxInventory")) {
-            cashboxInventory.deserializeNBT(registries, tag.getCompound("CashboxInventory"));
-        }
-
-        if (tag.hasUUID("OwnerUUID")) {
-            ownerUuid = tag.getUUID("OwnerUUID");
-            ownerName = tag.getString("OwnerName");
+    private void readInventory(ValueInput input, String key, ItemStackHandler inventory) {
+        for (int i = 0; i < inventory.getSlots(); i++) inventory.setStackInSlot(i, ItemStack.EMPTY);
+        for (ValueInput entry : input.childrenListOrEmpty(key)) {
+            int slot = entry.getIntOr("Slot", -1);
+            ItemStack stack = entry.read("Stack", ItemStack.CODEC).orElse(ItemStack.EMPTY);
+            if (slot >= 0 && slot < inventory.getSlots()) inventory.setStackInSlot(slot, stack);
         }
     }
 
-    @Override
-    protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
-        super.saveAdditional(tag, registries);
-
-        writeMachineData(tag, registries);
+    private void writeMachineData(ValueOutput output) {
+        output.putInt("MaxStockStackSize", maxStockStackSize);
+        output.putInt("SignPreset", signPreset);
+        output.putString("OwnerUUID", ownerUuid == null ? "" : ownerUuid.toString());
+        output.putString("OwnerName", ownerName == null ? "" : ownerName);
+        writeInventory(output, "ConfigInventory", configInventory);
+        writeInventory(output, "StockInventory", stockInventory);
+        writeInventory(output, "OutputInventory", outputInventory);
+        writeInventory(output, "CashboxInventory", cashboxInventory);
     }
 
-    @Override
-    protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
-        super.loadAdditional(tag, registries);
-
-        readMachineData(tag, registries);
+    private void readMachineData(ValueInput input) {
+        maxStockStackSize = Math.max(64, input.getIntOr("MaxStockStackSize", DEFAULT_STOCK_STACK_LIMIT));
+        signPreset = Math.floorMod(input.getIntOr("SignPreset", 0), SIGN_PRESET_COUNT);
+        ownerName = input.getStringOr("OwnerName", "");
+        String uuid = input.getStringOr("OwnerUUID", "");
+        try { ownerUuid = uuid.isBlank() ? null : UUID.fromString(uuid); }
+        catch (IllegalArgumentException ignored) { ownerUuid = null; }
+        readInventory(input, "ConfigInventory", configInventory);
+        readInventory(input, "StockInventory", stockInventory);
+        readInventory(input, "OutputInventory", outputInventory);
+        readInventory(input, "CashboxInventory", cashboxInventory);
     }
+
+    @Override protected void saveAdditional(ValueOutput output) { super.saveAdditional(output); writeMachineData(output); }
+    @Override protected void loadAdditional(ValueInput input) { super.loadAdditional(input); readMachineData(input); }
+
+    @Override public Packet<ClientGamePacketListener> getUpdatePacket() {
+        return ClientboundBlockEntityDataPacket.create(this);
+    }
+
+    @Override public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
+        return saveWithoutMetadata(registries);
+    }
+
 }

@@ -7,12 +7,8 @@
     " N "
   ],
   "key": {
-    "N": {
-      "item": "minecraft:gold_nugget"
-    },
-    "G": {
-      "item": "minecraft:gold_ingot"
-    }
+    "N": "minecraft:gold_nugget",
+    "G": "minecraft:gold_ingot"
   },
   "result": {
     "id": "vendingmachine:vendor_coin",

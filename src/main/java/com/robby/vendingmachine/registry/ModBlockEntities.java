@@ -2,27 +2,19 @@ package com.robby.vendingmachine.registry;
 
 import com.robby.vendingmachine.VendingMachineMod;
 import com.robby.vendingmachine.blockentity.VendingMachineBlockEntity;
-import net.minecraft.core.registries.Registries;
+import net.fabricmc.fabric.api.object.builder.v1.block.entity.FabricBlockEntityTypeBuilder;
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.block.entity.BlockEntityType;
-import net.neoforged.bus.api.IEventBus;
-import net.neoforged.neoforge.registries.DeferredRegister;
 
-import java.util.function.Supplier;
+public final class ModBlockEntities {
+    public static BlockEntityType<VendingMachineBlockEntity> VENDING_MACHINE;
+    private ModBlockEntities() { }
 
-public class ModBlockEntities {
-    public static final DeferredRegister<BlockEntityType<?>> BLOCK_ENTITIES =
-            DeferredRegister.create(Registries.BLOCK_ENTITY_TYPE, VendingMachineMod.MOD_ID);
-
-    public static final Supplier<BlockEntityType<VendingMachineBlockEntity>> VENDING_MACHINE =
-            BLOCK_ENTITIES.register(
-                    "vending_machine",
-                    () -> BlockEntityType.Builder.of(
-                            VendingMachineBlockEntity::new,
-                            ModBlocks.VENDING_MACHINE.get()
-                    ).build(null)
-            );
-
-    public static void register(IEventBus eventBus) {
-        BLOCK_ENTITIES.register(eventBus);
+    public static void register() {
+        VENDING_MACHINE = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE,
+                Identifier.fromNamespaceAndPath(VendingMachineMod.MOD_ID, "vending_machine"),
+                FabricBlockEntityTypeBuilder.create(VendingMachineBlockEntity::new, ModBlocks.VENDING_MACHINE).build());
     }
 }

@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "vendingmachine",
+  "version": "${version}",
+  "name": "Vending Machine",
+  "description": "Player-owned vending machines with configurable sales and a simple item economy.",
+  "authors": ["gatiger"],
+  "license": "MIT",
+  "environment": "*",
+  "entrypoints": {
+    "main": ["com.robby.vendingmachine.VendingMachineMod"],
+    "client": ["com.robby.vendingmachine.client.VendingMachineClient"]
+  },
+  "depends": {
+    "fabricloader": ">=0.19.3",
+    "minecraft": "~26.2",
+    "java": ">=25",
+    "fabric-api": "*"
+  }
+}

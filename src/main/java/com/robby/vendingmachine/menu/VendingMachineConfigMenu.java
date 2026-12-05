@@ -4,21 +4,21 @@ import com.robby.vendingmachine.blockentity.VendingMachineBlockEntity;
 import com.robby.vendingmachine.registry.ModBlocks;
 import com.robby.vendingmachine.registry.ModMenus;
 import net.minecraft.core.BlockPos;
-import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
-import net.minecraft.world.SimpleMenuProvider;
+import com.robby.vendingmachine.menu.BlockPosMenuProvider;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
-import net.minecraft.world.inventory.ClickType;
+import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.inventory.ContainerLevelAccess;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.BlockEntity;
-import net.neoforged.neoforge.items.ItemStackHandler;
-import net.neoforged.neoforge.items.SlotItemHandler;
+import com.robby.vendingmachine.inventory.ItemStackHandler;
+import com.robby.vendingmachine.inventory.SlotItemHandler;
 import com.robby.vendingmachine.registry.ModBlocks;
 
 public class VendingMachineConfigMenu extends AbstractContainerMenu {
@@ -35,12 +35,12 @@ public class VendingMachineConfigMenu extends AbstractContainerMenu {
     private final VendingMachineBlockEntity blockEntity;
     private final ContainerLevelAccess access;
 
-    public VendingMachineConfigMenu(int containerId, Inventory playerInventory, RegistryFriendlyByteBuf extraData) {
-        this(containerId, playerInventory, getBlockEntity(playerInventory, extraData.readBlockPos()));
+    public VendingMachineConfigMenu(int containerId, Inventory playerInventory, BlockPos extraData) {
+        this(containerId, playerInventory, getBlockEntity(playerInventory, extraData));
     }
 
     public VendingMachineConfigMenu(int containerId, Inventory playerInventory, VendingMachineBlockEntity blockEntity) {
-        super(ModMenus.VENDING_MACHINE_CONFIG_MENU.get(), containerId);
+        super(ModMenus.VENDING_MACHINE_CONFIG_MENU, containerId);
 
         this.blockEntity = blockEntity;
         this.access = ContainerLevelAccess.create(blockEntity.getLevel(), blockEntity.getBlockPos());
@@ -114,7 +114,7 @@ public class VendingMachineConfigMenu extends AbstractContainerMenu {
     }
 
     @Override
-    public void clicked(int slotId, int button, ClickType clickType, Player player) {
+    public void clicked(int slotId, int button, ContainerInput clickType, Player player) {
         if (slotId >= GHOST_START && slotId < PLAYER_INV_START) {
             handleGhostSlotClick(slotId);
             return;
@@ -133,7 +133,7 @@ public class VendingMachineConfigMenu extends AbstractContainerMenu {
         }
 
         // Prevent vending machines from being used as sell/price templates.
-        if (carried.is(ModBlocks.VENDING_MACHINE.get().asItem())) {
+        if (carried.is(ModBlocks.VENDING_MACHINE.asItem())) {
             return;
         }
 
@@ -242,14 +242,9 @@ public class VendingMachineConfigMenu extends AbstractContainerMenu {
 
     private boolean openAdminMenu(Player player) {
         if (player instanceof ServerPlayer serverPlayer) {
-            serverPlayer.openMenu(
-                    new SimpleMenuProvider(
-                            (containerId, playerInventory, openedPlayer) ->
-                                    new VendingMachineAdminMenu(containerId, playerInventory, blockEntity),
-                            Component.translatable("menu.vendingmachine.vending_machine_admin")
-                    ),
-                    buffer -> buffer.writeBlockPos(blockEntity.getBlockPos())
-            );
+            serverPlayer.openMenu(new BlockPosMenuProvider(
+                    Component.translatable("menu.vendingmachine.vending_machine_admin"), blockEntity.getBlockPos(),
+                    (containerId, playerInventory) -> new VendingMachineAdminMenu(containerId, playerInventory, blockEntity.getBlockPos())));
 
             return true;
         }
@@ -259,7 +254,7 @@ public class VendingMachineConfigMenu extends AbstractContainerMenu {
 
     @Override
     public boolean stillValid(Player player) {
-        return AbstractContainerMenu.stillValid(this.access, player, ModBlocks.VENDING_MACHINE.get());
+        return AbstractContainerMenu.stillValid(this.access, player, ModBlocks.VENDING_MACHINE);
     }
 
     @Override

@@ -3,6 +3,7 @@ package com.robby.vendingmachine.block;
 import com.robby.vendingmachine.blockentity.VendingMachineBlockEntity;
 import com.robby.vendingmachine.menu.VendingMachineAdminMenu;
 import com.robby.vendingmachine.menu.VendingMachineMenu;
+import com.robby.vendingmachine.menu.BlockPosMenuProvider;
 import com.robby.vendingmachine.registry.ModItems;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -10,30 +11,29 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
-import net.minecraft.world.ItemInteractionResult;
-import net.minecraft.world.SimpleMenuProvider;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.LevelAccessor;
+import net.minecraft.world.level.ScheduledTickAccess;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.LevelReader;
-import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.EntityBlock;
+import net.minecraft.world.level.block.BaseEntityBlock;
 import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
-import net.minecraft.world.level.block.state.properties.DirectionProperty;
+
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.block.state.properties.EnumProperty;
 import net.minecraft.world.phys.BlockHitResult;
 import org.jetbrains.annotations.Nullable;
 
-public class VendingMachineBlock extends Block implements EntityBlock {
-    public static final DirectionProperty FACING = HorizontalDirectionalBlock.FACING;
+public class VendingMachineBlock extends BaseEntityBlock {
+    public static final EnumProperty<Direction> FACING = BlockStateProperties.HORIZONTAL_FACING;
     public static final EnumProperty<DoubleBlockHalf> HALF = BlockStateProperties.DOUBLE_BLOCK_HALF;
 
     public VendingMachineBlock(Properties properties) {
@@ -46,6 +46,11 @@ public class VendingMachineBlock extends Block implements EntityBlock {
     }
 
     @Override
+    protected com.mojang.serialization.MapCodec<? extends BaseEntityBlock> codec() {
+        return simpleCodec(VendingMachineBlock::new);
+    }
+
+    @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
         builder.add(FACING, HALF);
     }
@@ -55,7 +60,7 @@ public class VendingMachineBlock extends Block implements EntityBlock {
         BlockPos clickedPos = context.getClickedPos();
         Level level = context.getLevel();
 
-        if (clickedPos.getY() < level.getMaxBuildHeight() - 1
+        if (clickedPos.getY() < level.getMaxY() - 1
                 && level.getBlockState(clickedPos.above()).canBeReplaced(context)) {
 
             Direction facing = context.getHorizontalDirection().getOpposite();
@@ -70,7 +75,7 @@ public class VendingMachineBlock extends Block implements EntityBlock {
 
     @Override
     public void setPlacedBy(Level level, BlockPos pos, BlockState state, net.minecraft.world.entity.LivingEntity placer, ItemStack stack) {
-        if (!level.isClientSide) {
+        if (!level.isClientSide()) {
             BlockState upperState = state.setValue(HALF, DoubleBlockHalf.UPPER);
             level.setBlock(pos.above(), upperState, 3);
 
@@ -102,11 +107,13 @@ public class VendingMachineBlock extends Block implements EntityBlock {
     @Override
     public BlockState updateShape(
             BlockState state,
-            Direction direction,
-            BlockState neighborState,
-            LevelAccessor level,
+            LevelReader level,
+            ScheduledTickAccess ticks,
             BlockPos pos,
-            BlockPos neighborPos
+            Direction direction,
+            BlockPos neighborPos,
+            BlockState neighborState,
+            RandomSource random
     ) {
         DoubleBlockHalf half = state.getValue(HALF);
 
@@ -122,12 +129,12 @@ public class VendingMachineBlock extends Block implements EntityBlock {
             }
         }
 
-        return super.updateShape(state, direction, neighborState, level, pos, neighborPos);
+        return super.updateShape(state, level, ticks, pos, direction, neighborPos, neighborState, random);
     }
 
     @Override
     public BlockState playerWillDestroy(Level level, BlockPos pos, BlockState state, Player player) {
-        if (!level.isClientSide) {
+        if (!level.isClientSide()) {
             DoubleBlockHalf half = state.getValue(HALF);
             BlockPos lowerPos = half == DoubleBlockHalf.UPPER ? pos.below() : pos;
             BlockPos otherHalfPos = half == DoubleBlockHalf.LOWER ? pos.above() : pos.below();
@@ -153,7 +160,7 @@ public class VendingMachineBlock extends Block implements EntityBlock {
 
     @Override
     protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hitResult) {
-        if (level.isClientSide) {
+        if (level.isClientSide()) {
             return InteractionResult.SUCCESS;
         }
 
@@ -162,7 +169,7 @@ public class VendingMachineBlock extends Block implements EntityBlock {
     }
 
     @Override
-    protected ItemInteractionResult useItemOn(
+    protected InteractionResult useItemOn(
             ItemStack stack,
             BlockState state,
             Level level,
@@ -171,16 +178,16 @@ public class VendingMachineBlock extends Block implements EntityBlock {
             InteractionHand hand,
             BlockHitResult hitResult
     ) {
-        if (stack.is(ModItems.ADMIN_TOOL.get())) {
-            if (level.isClientSide) {
-                return ItemInteractionResult.SUCCESS;
+        if (stack.is(ModItems.ADMIN_TOOL)) {
+            if (level.isClientSide()) {
+                return InteractionResult.SUCCESS;
             }
 
             openAdminMenu(state, level, pos, player);
-            return ItemInteractionResult.CONSUME;
+            return InteractionResult.CONSUME;
         }
 
-        return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+        return InteractionResult.TRY_WITH_EMPTY_HAND;
     }
 
     private void openCustomerMenu(BlockState state, Level level, BlockPos pos, Player player) {
@@ -189,14 +196,9 @@ public class VendingMachineBlock extends Block implements EntityBlock {
         if (level.getBlockEntity(lowerPos) instanceof VendingMachineBlockEntity blockEntity
                 && player instanceof ServerPlayer serverPlayer) {
 
-            serverPlayer.openMenu(
-                    new SimpleMenuProvider(
-                            (containerId, playerInventory, openedPlayer) ->
-                                    new VendingMachineMenu(containerId, playerInventory, blockEntity),
-                            Component.translatable("menu.vendingmachine.vending_machine")
-                    ),
-                    buffer -> buffer.writeBlockPos(lowerPos)
-            );
+            serverPlayer.openMenu(new BlockPosMenuProvider(
+                    Component.translatable("menu.vendingmachine.vending_machine"), lowerPos,
+                    (containerId, playerInventory) -> new VendingMachineMenu(containerId, playerInventory, lowerPos)));
         }
     }
 
@@ -218,21 +220,13 @@ public class VendingMachineBlock extends Block implements EntityBlock {
                     ownerName = "another player";
                 }
 
-                player.displayClientMessage(
-                        Component.literal("This vending machine belongs to " + ownerName + "."),
-                        true
-                );
+                player.sendOverlayMessage(Component.literal("This vending machine belongs to " + ownerName + "."));
                 return;
             }
 
-            serverPlayer.openMenu(
-                    new SimpleMenuProvider(
-                            (containerId, playerInventory, openedPlayer) ->
-                                    new VendingMachineAdminMenu(containerId, playerInventory, blockEntity),
-                            Component.translatable("menu.vendingmachine.vending_machine_admin")
-                    ),
-                    buffer -> buffer.writeBlockPos(lowerPos)
-            );
+            serverPlayer.openMenu(new BlockPosMenuProvider(
+                    Component.translatable("menu.vendingmachine.vending_machine_admin"), lowerPos,
+                    (containerId, playerInventory) -> new VendingMachineAdminMenu(containerId, playerInventory, lowerPos)));
         }
     }
 

@@ -1,25 +1,26 @@
 package com.robby.vendingmachine;
 
-import com.mojang.logging.LogUtils;
 import com.robby.vendingmachine.registry.ModBlockEntities;
 import com.robby.vendingmachine.registry.ModBlocks;
 import com.robby.vendingmachine.registry.ModItems;
 import com.robby.vendingmachine.registry.ModMenus;
-import net.neoforged.bus.api.IEventBus;
-import net.neoforged.fml.common.Mod;
+import net.fabricmc.api.ModInitializer;
 import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
-@Mod(VendingMachineMod.MOD_ID)
-public class VendingMachineMod {
+public final class VendingMachineMod implements ModInitializer {
     public static final String MOD_ID = "vendingmachine";
-    public static final Logger LOGGER = LogUtils.getLogger();
+    public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
 
-    public VendingMachineMod(IEventBus modEventBus) {
-        ModBlocks.register(modEventBus);
-        ModItems.register(modEventBus);
-        ModBlockEntities.register(modEventBus);
-        ModMenus.register(modEventBus);
-
+    @Override
+    public void onInitialize() {
+        ModBlocks.register();
+        ModItems.register();
+        ModBlockEntities.register();
+        ModMenus.register();
+        ModBlocks.registerCreativeTabs();
+        com.robby.vendingmachine.event.ModGameEvents.register();
+        com.robby.vendingmachine.event.ModCapabilities.register();
         LOGGER.info("Vending Machine mod loading...");
     }
 }

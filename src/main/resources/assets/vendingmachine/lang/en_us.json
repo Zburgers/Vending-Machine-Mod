@@ -5,5 +5,6 @@
   "item.vendingmachine.vendor_coin": "Vendor Coin",
   "menu.vendingmachine.vending_machine": "Vending Machine",
   "menu.vendingmachine.vending_machine_admin": "Vending Machine Admin",
-  "menu.vendingmachine.vending_machine_config": "Configure Prices"
+  "menu.vendingmachine.vending_machine_config": "Configure Sales",
+  "menu.vendingmachine.vending_machine_settings": "Vending Machine Settings"
 }

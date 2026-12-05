@@ -4,7 +4,7 @@ import com.robby.vendingmachine.blockentity.VendingMachineBlockEntity;
 import com.robby.vendingmachine.registry.ModBlocks;
 import com.robby.vendingmachine.registry.ModMenus;
 import net.minecraft.core.BlockPos;
-import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
@@ -13,8 +13,8 @@ import net.minecraft.world.inventory.DataSlot;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.BlockEntity;
-import net.neoforged.neoforge.items.ItemStackHandler;
-import net.neoforged.neoforge.items.SlotItemHandler;
+import com.robby.vendingmachine.inventory.ItemStackHandler;
+import com.robby.vendingmachine.inventory.SlotItemHandler;
 
 public class VendingMachineMenu extends AbstractContainerMenu {
     public static final int SALE_SLOT_COUNT = VendingMachineBlockEntity.SALE_SLOT_COUNT;
@@ -33,12 +33,12 @@ public class VendingMachineMenu extends AbstractContainerMenu {
 
     private final int[] syncedStockCounts = new int[SALE_SLOT_COUNT];
 
-    public VendingMachineMenu(int containerId, Inventory playerInventory, RegistryFriendlyByteBuf extraData) {
-        this(containerId, playerInventory, getBlockEntity(playerInventory, extraData.readBlockPos()));
+    public VendingMachineMenu(int containerId, Inventory playerInventory, BlockPos extraData) {
+        this(containerId, playerInventory, getBlockEntity(playerInventory, extraData));
     }
 
     public VendingMachineMenu(int containerId, Inventory playerInventory, VendingMachineBlockEntity blockEntity) {
-        super(ModMenus.VENDING_MACHINE_MENU.get(), containerId);
+        super(ModMenus.VENDING_MACHINE_MENU, containerId);
 
         this.blockEntity = blockEntity;
         this.access = ContainerLevelAccess.create(blockEntity.getLevel(), blockEntity.getBlockPos());
@@ -49,7 +49,7 @@ public class VendingMachineMenu extends AbstractContainerMenu {
             addDataSlot(new DataSlot() {
                 @Override
                 public int get() {
-                    if (blockEntity.getLevel() != null && !blockEntity.getLevel().isClientSide) {
+                    if (blockEntity.getLevel() != null && !blockEntity.getLevel().isClientSide()) {
                         return blockEntity.getConfiguredSaleStockCount(index);
                     }
 
@@ -147,12 +147,8 @@ public class VendingMachineMenu extends AbstractContainerMenu {
 
     @Override
     public boolean clickMenuButton(Player player, int buttonId) {
-        System.out.println("Shop Buy button clicked. Sale slot: " + buttonId);
-
         if (buttonId >= 0 && buttonId < SALE_SLOT_COUNT) {
-            boolean result = blockEntity.tryBuyConfiguredItem(player, buttonId);
-            System.out.println("Purchase result for sale slot " + buttonId + ": " + result);
-            return result;
+            return blockEntity.tryBuyConfiguredItem(player, buttonId);
         }
 
         return false;
@@ -168,7 +164,7 @@ public class VendingMachineMenu extends AbstractContainerMenu {
 
     @Override
     public boolean stillValid(Player player) {
-        return AbstractContainerMenu.stillValid(this.access, player, ModBlocks.VENDING_MACHINE.get());
+        return AbstractContainerMenu.stillValid(this.access, player, ModBlocks.VENDING_MACHINE);
     }
 
     @Override
