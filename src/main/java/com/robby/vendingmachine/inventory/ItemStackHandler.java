@@ -21,9 +21,14 @@ public class ItemStackHandler {
     }
 
     public void setStackInSlot(int slot, ItemStack stack) {
+        setStackInSlotSilently(slot, stack);
+        onContentsChanged(slot);
+    }
+
+    /** Replaces a slot while loading saved state or applying a transaction snapshot. */
+    public void setStackInSlotSilently(int slot, ItemStack stack) {
         validateSlot(slot);
         stacks[slot] = stack.isEmpty() ? ItemStack.EMPTY : stack.copy();
-        onContentsChanged(slot);
     }
 
     public ItemStack insertItem(int slot, ItemStack stack, boolean simulate) {
@@ -32,8 +37,8 @@ public class ItemStackHandler {
         ItemStack existing = stacks[slot];
         if (!existing.isEmpty() && !ItemStack.isSameItemSameComponents(existing, stack)) return stack;
         int cap = getStackLimit(slot, stack);
-        int room = existing.isEmpty() ? cap : cap - existing.getCount();
-        int moved = Math.min(Math.max(room, 0), stack.getCount());
+        long room = (long) cap - existing.getCount();
+        int moved = (int) Math.min(Math.max(room, 0), stack.getCount());
         if (moved == 0) return stack;
         if (!simulate) {
             if (existing.isEmpty()) {

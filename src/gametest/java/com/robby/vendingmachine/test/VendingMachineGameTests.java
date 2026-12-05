@@ -1,13 +1,31 @@
 package com.robby.vendingmachine.test;
 
+import com.mojang.authlib.GameProfile;
 import com.robby.vendingmachine.block.VendingMachineBlock;
 import com.robby.vendingmachine.blockentity.VendingMachineBlockEntity;
 import com.robby.vendingmachine.registry.ModBlocks;
 import com.robby.vendingmachine.registry.ModItems;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.fabricmc.fabric.api.transfer.v1.item.ItemVariant;
+import net.fabricmc.fabric.api.transfer.v1.transaction.Transaction;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtOps;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.network.Connection;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.server.level.ClientInformation;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.CommonListenerCookie;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.minecraft.server.permissions.Permission;
+import net.minecraft.server.permissions.PermissionLevel;
+import net.minecraft.server.permissions.PermissionSet;
+import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.CraftingInput;
@@ -15,8 +33,14 @@ import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.HopperBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
+import net.minecraft.world.level.storage.TagValueInput;
+
+import java.util.ArrayList;
+import java.util.UUID;
 
 public final class VendingMachineGameTests {
     @GameTest
@@ -140,17 +164,175 @@ public final class VendingMachineGameTests {
         helper.setBlock(pos, ModBlocks.VENDING_MACHINE.defaultBlockState());
         VendingMachineBlockEntity machine = (VendingMachineBlockEntity) helper.getBlockEntity(pos, VendingMachineBlockEntity.class);
         machine.getConfigInventory().setStackInSlot(VendingMachineBlockEntity.getSellConfigSlot(0), new ItemStack(Items.IRON_INGOT));
-        try (var transaction = net.fabricmc.fabric.api.transfer.v1.transaction.Transaction.openOuter()) {
-            long moved = machine.getAutomationStorage().insert(net.fabricmc.fabric.api.transfer.v1.item.ItemVariant.of(Items.IRON_INGOT), 8, transaction);
+        try (var transaction = Transaction.openOuter()) {
+            long moved = machine.getAutomationStorage().insert(ItemVariant.of(Items.IRON_INGOT), 8, transaction);
             if (moved != 8) { helper.fail("Automation should insert configured stock"); return; }
             transaction.commit();
         }
         if (machine.getStockInventory().getStackInSlot(0).getCount() != 8) { helper.fail("Automation stock count mismatch"); return; }
-        try (var transaction = net.fabricmc.fabric.api.transfer.v1.transaction.Transaction.openOuter()) {
-            long rejected = machine.getAutomationStorage().insert(net.fabricmc.fabric.api.transfer.v1.item.ItemVariant.of(Items.GOLD_INGOT), 1, transaction);
+        try (var transaction = Transaction.openOuter()) {
+            long rejected = machine.getAutomationStorage().insert(ItemVariant.of(Items.GOLD_INGOT), 1, transaction);
             if (rejected != 0) { helper.fail("Automation should reject unconfigured stock"); return; }
             transaction.commit();
         }
         helper.succeed();
+    }
+
+    @GameTest
+    public void largeStacksSurviveSaveAndPacking(GameTestHelper helper) {
+        BlockPos lower = new BlockPos(2, 2, 2);
+        var machine = placeMachine(helper, lower);
+        var registries = helper.getLevel().registryAccess();
+        var sample = new ItemStack(Items.DIAMOND);
+        sample.set(DataComponents.CUSTOM_NAME, Component.literal("Named stock"));
+        int[] counts = {100, 999, 1024};
+        for (int slot = 0; slot < counts.length; slot++) {
+            machine.getStockInventory().setStackInSlot(slot, sample.copyWithCount(counts[slot]));
+            machine.getCashboxInventory().setStackInSlot(slot, new ItemStack(ModItems.VENDOR_COIN, counts[slot]));
+        }
+        machine.getConfigInventory().setStackInSlot(0, sample.copyWithCount(100));
+        machine.getConfigInventory().setStackInSlot(1, new ItemStack(ModItems.VENDOR_COIN, 999));
+
+        var saved = machine.saveWithFullMetadata(registries);
+        var restored = (VendingMachineBlockEntity) BlockEntity.loadStatic(
+                machine.getBlockPos(), machine.getBlockState(), saved, registries);
+        helper.assertTrue(restored != null, "The saved machine must load");
+        assertLargeStacks(helper, restored, sample, counts);
+
+        ItemStack packed = new ItemStack(ModBlocks.VENDING_MACHINE_ITEM);
+        machine.saveToItemStack(packed, registries);
+        var ops = registries.createSerializationContext(NbtOps.INSTANCE);
+        ItemStack restoredItem = ItemStack.CODEC.parse(ops, ItemStack.CODEC.encodeStart(ops, packed).getOrThrow()).getOrThrow();
+        var unpacked = placeMachine(helper, lower.offset(3, 0, 0));
+        unpacked.loadFromItemStack(restoredItem, registries);
+        assertLargeStacks(helper, unpacked, sample, counts);
+        helper.succeed();
+    }
+
+    @GameTest
+    public void legacyInventoryAndPartialDataStillLoad(GameTestHelper helper) {
+        var machine = placeMachine(helper, new BlockPos(2, 2, 2));
+        var owner = helper.makeMockPlayer(net.minecraft.world.level.GameType.SURVIVAL);
+        machine.setOwner(owner);
+        machine.setSignPreset(4);
+        machine.getCashboxInventory().setStackInSlot(0, new ItemStack(ModItems.VENDOR_COIN, 100));
+        machine.getStockInventory().setStackInSlot(1, new ItemStack(Items.EMERALD));
+
+        // Emulate the first 26.2 build's nested stack count and an inventory list with one omitted slot.
+        var registries = helper.getLevel().registryAccess();
+        var legacyEntry = new CompoundTag();
+        legacyEntry.putInt("Slot", 0);
+        legacyEntry.put("Stack", ItemStack.CODEC.encodeStart(registries.createSerializationContext(NbtOps.INSTANCE),
+                new ItemStack(Items.DIAMOND, 99)).getOrThrow());
+        var entries = new ListTag();
+        entries.add(legacyEntry);
+        var partial = new CompoundTag();
+        partial.put("StockInventory", entries);
+        partial.putInt("MaxStockStackSize", 32);
+        machine.loadCustomOnly(TagValueInput.create(ProblemReporter.DISCARDING, registries, partial));
+
+        helper.assertTrue(ItemStack.matches(machine.getStockInventory().getStackInSlot(0), new ItemStack(Items.DIAMOND, 99)),
+                "Legacy nested count must be read");
+        helper.assertTrue(machine.getStockInventory().getStackInSlot(1).isEmpty(), "A present inventory replaces its old slots");
+        helper.assertValueEqual(machine.getMaxStockStackSize(), 32, "Saved stock limit below 64");
+        helper.assertValueEqual(machine.getCashboxInventory().getStackInSlot(0).getCount(), 100, "Untouched cashbox");
+        helper.assertValueEqual(machine.getSignPreset(), 4, "Untouched sign");
+        helper.assertValueEqual(machine.getOwnerUuid(), owner.getUUID(), "Untouched owner");
+        helper.succeed();
+    }
+
+    @GameTest
+    public void hopperAboveUpperHalfOnlyInsertsSaleItems(GameTestHelper helper) {
+        BlockPos lower = new BlockPos(2, 2, 2);
+        var machine = placeMachine(helper, lower);
+        machine.getConfigInventory().setStackInSlot(0, new ItemStack(Items.IRON_INGOT));
+        BlockPos hopperPos = lower.above(2);
+        helper.setBlock(hopperPos, Blocks.HOPPER);
+        var hopper = helper.getBlockEntity(hopperPos, HopperBlockEntity.class);
+        hopper.setItem(0, new ItemStack(Items.GOLD_INGOT));
+        hopper.setItem(1, new ItemStack(Items.IRON_INGOT));
+
+        helper.runAfterDelay(20, () -> {
+            helper.assertTrue(hopper.getItem(0).is(Items.GOLD_INGOT), "The hopper must retain the unsold item");
+            helper.assertTrue(hopper.getItem(1).isEmpty(), "The hopper must move the configured sale item");
+            helper.assertTrue(ItemStack.matches(machine.getStockInventory().getStackInSlot(0), new ItemStack(Items.IRON_INGOT)),
+                    "The hopper above the upper half must feed the lower half's stock");
+            helper.succeed();
+        });
+    }
+
+    @GameTest
+    public void nestedAutomationRollbackRestoresAllStock(GameTestHelper helper) {
+        var machine = placeMachine(helper, new BlockPos(2, 2, 2));
+        machine.getConfigInventory().setStackInSlot(0, new ItemStack(Items.IRON_INGOT));
+        machine.getStockInventory().setStackInSlot(0, new ItemStack(Items.IRON_INGOT, 1023));
+        var variant = ItemVariant.of(Items.IRON_INGOT);
+        try (var outer = Transaction.openOuter()) {
+            try (var inner = outer.openNested()) {
+                helper.assertValueEqual(machine.getAutomationStorage().insert(variant, 4, inner), 4L, "Inserted into two slots");
+                inner.commit();
+            }
+            helper.assertValueEqual(machine.getStockInventory().getStackInSlot(0).getCount(), 1024, "Stock at its cap");
+            helper.assertValueEqual(machine.getStockInventory().getStackInSlot(1).getCount(), 3, "Overflow in the next slot");
+            helper.assertValueEqual(machine.getAutomationStorage().extract(variant, 4, outer), 0L, "Automation cannot extract");
+        }
+        helper.assertValueEqual(machine.getStockInventory().getStackInSlot(0).getCount(), 1023, "Original stock after outer abort");
+        helper.assertTrue(machine.getStockInventory().getStackInSlot(1).isEmpty(), "Formerly empty slot after outer abort");
+        helper.succeed();
+    }
+
+    @GameTest
+    public void machineBreakRespectsOwnerAndLevelTwoOperator(GameTestHelper helper) {
+        BlockPos lower = new BlockPos(2, 2, 2);
+        var machine = placeMachine(helper, lower);
+        machine.setOwner(helper.makeMockPlayer(net.minecraft.world.level.GameType.SURVIVAL));
+        var level = helper.getLevel();
+        var messages = new ArrayList<Component>();
+        var visitor = new ServerPlayer(level.getServer(), level, new GameProfile(UUID.randomUUID(), "visitor"),
+                ClientInformation.createDefault()) {
+            @Override
+            public void sendOverlayMessage(Component message) {
+                messages.add(message);
+            }
+        };
+        new ServerGamePacketListenerImpl(level.getServer(), new Connection(PacketFlow.SERVERBOUND), visitor,
+                CommonListenerCookie.createInitial(visitor.getGameProfile(), false));
+        BlockPos upper = helper.absolutePos(lower.above());
+        helper.assertFalse(visitor.gameMode.destroyBlock(upper), "A visitor cannot break the upper half");
+        helper.assertFalse(visitor.gameMode.destroyBlock(helper.absolutePos(lower)), "A visitor cannot break the lower half");
+        helper.assertValueEqual(messages.size(), 2, "One warning per denied break");
+        helper.assertBlockPresent(ModBlocks.VENDING_MACHINE, lower);
+        helper.assertBlockPresent(ModBlocks.VENDING_MACHINE, lower.above());
+
+        var operator = new ServerPlayer(level.getServer(), level, new GameProfile(UUID.randomUUID(), "operator"),
+                ClientInformation.createDefault()) {
+            @Override
+            public PermissionSet permissions() {
+                return permission -> permission instanceof Permission.HasCommandLevel command
+                        && PermissionLevel.GAMEMASTERS.isEqualOrHigherThan(command.level());
+            }
+        };
+        helper.assertTrue(machine.canPlayerAdmin(operator), "Command level 2 can administer another owner's machine");
+        operator.gameMode.destroyBlock(upper);
+        helper.assertBlockPresent(Blocks.AIR, lower);
+        helper.assertBlockPresent(Blocks.AIR, lower.above());
+        helper.succeed();
+    }
+
+    private static VendingMachineBlockEntity placeMachine(GameTestHelper helper, BlockPos lower) {
+        helper.setBlock(lower.below(), Blocks.STONE);
+        helper.placeBlock(lower, ModBlocks.VENDING_MACHINE, Direction.NORTH);
+        return helper.getBlockEntity(lower, VendingMachineBlockEntity.class);
+    }
+
+    private static void assertLargeStacks(GameTestHelper helper, VendingMachineBlockEntity machine, ItemStack sample, int[] counts) {
+        for (int slot = 0; slot < counts.length; slot++) {
+            helper.assertTrue(ItemStack.matches(machine.getStockInventory().getStackInSlot(slot), sample.copyWithCount(counts[slot])),
+                    "Stock count and components in slot " + slot);
+            helper.assertTrue(ItemStack.matches(machine.getCashboxInventory().getStackInSlot(slot), new ItemStack(ModItems.VENDOR_COIN, counts[slot])),
+                    "Cashbox count in slot " + slot);
+        }
+        helper.assertTrue(ItemStack.matches(machine.getConfiguredSellStack(0), sample.copyWithCount(100)), "Configured product count and components");
+        helper.assertTrue(ItemStack.matches(machine.getConfiguredPriceStack(0), new ItemStack(ModItems.VENDOR_COIN, 999)), "Configured price count");
     }
 }

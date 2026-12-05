@@ -136,7 +136,7 @@ public class VendingMachineBlock extends BaseEntityBlock {
     public BlockState playerWillDestroy(Level level, BlockPos pos, BlockState state, Player player) {
         if (!level.isClientSide()) {
             DoubleBlockHalf half = state.getValue(HALF);
-            BlockPos lowerPos = half == DoubleBlockHalf.UPPER ? pos.below() : pos;
+            BlockPos lowerPos = getLowerPos(state, pos);
             BlockPos otherHalfPos = half == DoubleBlockHalf.LOWER ? pos.above() : pos.below();
 
             if (!player.isCreative()
@@ -230,7 +230,7 @@ public class VendingMachineBlock extends BaseEntityBlock {
         }
     }
 
-    private BlockPos getLowerPos(BlockState state, BlockPos pos) {
+    public static BlockPos getLowerPos(BlockState state, BlockPos pos) {
         return state.getValue(HALF) == DoubleBlockHalf.UPPER ? pos.below() : pos;
     }
 

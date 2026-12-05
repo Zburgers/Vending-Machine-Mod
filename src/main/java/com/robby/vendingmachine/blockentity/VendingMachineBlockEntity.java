@@ -14,10 +14,9 @@ import net.fabricmc.fabric.api.transfer.v1.item.ItemVariant;
 import net.fabricmc.fabric.api.transfer.v1.storage.Storage;
 import net.fabricmc.fabric.api.transfer.v1.storage.StorageView;
 import net.fabricmc.fabric.api.transfer.v1.transaction.TransactionContext;
+import net.fabricmc.fabric.api.transfer.v1.transaction.base.SnapshotParticipant;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
-import net.minecraft.world.level.storage.TagValueInput;
-import net.minecraft.util.ProblemReporter;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.item.component.TypedEntityData;
 import com.robby.vendingmachine.registry.ModBlocks;
@@ -75,31 +74,54 @@ public class VendingMachineBlockEntity extends BlockEntity {
         }
     }
 
-    public Storage<ItemVariant> getAutomationStorage() { return new AutomationStorage(); }
+    private final AutomationStorage automationStorage = new AutomationStorage();
 
-    private final class AutomationStorage implements Storage<ItemVariant> {
-        @Override public long insert(ItemVariant resource, long maxAmount, TransactionContext transaction) {
-            ItemStack incoming = resource.toStack((int)Math.min(Integer.MAX_VALUE, maxAmount));
-            if (!isAllowedAutomationStockItem(incoming)) return 0;
+    public Storage<ItemVariant> getAutomationStorage() {
+        return automationStorage;
+    }
+
+    private final class AutomationStorage extends SnapshotParticipant<ItemStack[]> implements Storage<ItemVariant> {
+        @Override
+        public long insert(ItemVariant resource, long maxAmount, TransactionContext transaction) {
+            if (maxAmount <= 0 || !isAllowedAutomationStockItem(resource.toStack())) return 0;
+
             long remaining = maxAmount;
             for (int slot = 0; slot < stockInventory.getSlots() && remaining > 0; slot++) {
-                ItemStack before = stockInventory.getStackInSlot(slot);
-                if (!before.isEmpty() && !resource.matches(before)) continue;
-                int offered = (int)Math.min(Integer.MAX_VALUE, remaining);
-                ItemStack remainder = stockInventory.insertItem(slot, resource.toStack(offered), true);
-                int accepted = offered - (remainder.isEmpty() ? 0 : remainder.getCount());
+                ItemStack offered = resource.toStack((int) Math.min(Integer.MAX_VALUE, remaining));
+                ItemStack remainder = stockInventory.insertItem(slot, offered, true);
+                int accepted = offered.getCount() - remainder.getCount();
                 if (accepted > 0) {
-                    int slotIndex = slot;
-                    ItemStack prior = before.copy();
-                    transaction.addCloseCallback((context, result) -> {
-                        if (!result.wasCommitted()) stockInventory.setStackInSlot(slotIndex, prior);
-                    });
-                    stockInventory.insertItem(slot, resource.toStack(accepted), false);
+                    updateSnapshots(transaction);
+                    int count = stockInventory.getStackInSlot(slot).getCount() + accepted;
+                    stockInventory.setStackInSlotSilently(slot, resource.toStack(count));
                     remaining -= accepted;
                 }
             }
             return maxAmount - remaining;
         }
+
+        @Override
+        protected ItemStack[] createSnapshot() {
+            ItemStack[] snapshot = new ItemStack[stockInventory.getSlots()];
+            for (int slot = 0; slot < snapshot.length; slot++) {
+                snapshot[slot] = stockInventory.getStackInSlot(slot).copy();
+            }
+            return snapshot;
+        }
+
+        @Override
+        protected void readSnapshot(ItemStack[] snapshot) {
+            for (int slot = 0; slot < snapshot.length; slot++) {
+                stockInventory.setStackInSlotSilently(slot, snapshot[slot]);
+            }
+        }
+
+        @Override
+        protected void onFinalCommit() {
+            setChanged();
+        }
+
+        @Override public boolean supportsExtraction() { return false; }
         @Override public long extract(ItemVariant resource, long maxAmount, TransactionContext transaction) { return 0; }
         @Override public java.util.Iterator<StorageView<ItemVariant>> iterator() {
             java.util.List<StorageView<ItemVariant>> views = new java.util.ArrayList<>();
@@ -278,7 +300,7 @@ public class VendingMachineBlockEntity extends BlockEntity {
             return true;
         }
 
-        return player.getUUID().equals(ownerUuid) || player.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_ADMIN);
+        return player.getUUID().equals(ownerUuid) || player.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER);
     }
 
     public ItemStack getConfiguredSellStack(int saleIndex) {
@@ -551,17 +573,24 @@ public class VendingMachineBlockEntity extends BlockEntity {
             if (stack.isEmpty()) continue;
             ValueOutput entry = items.addChild();
             entry.putInt("Slot", i);
-            entry.store("Stack", ItemStack.CODEC, stack);
+            entry.putInt("Count", stack.getCount());
+            entry.store("Stack", ItemStack.CODEC, stack.copyWithCount(1));
         }
     }
 
     private void readInventory(ValueInput input, String key, ItemStackHandler inventory) {
-        for (int i = 0; i < inventory.getSlots(); i++) inventory.setStackInSlot(i, ItemStack.EMPTY);
-        for (ValueInput entry : input.childrenListOrEmpty(key)) {
-            int slot = entry.getIntOr("Slot", -1);
-            ItemStack stack = entry.read("Stack", ItemStack.CODEC).orElse(ItemStack.EMPTY);
-            if (slot >= 0 && slot < inventory.getSlots()) inventory.setStackInSlot(slot, stack);
-        }
+        input.childrenList(key).ifPresent(items -> {
+            for (int slot = 0; slot < inventory.getSlots(); slot++) {
+                inventory.setStackInSlotSilently(slot, ItemStack.EMPTY);
+            }
+            for (ValueInput entry : items) {
+                int slot = entry.getIntOr("Slot", -1);
+                if (slot < 0 || slot >= inventory.getSlots()) continue;
+                ItemStack stack = entry.read("Stack", ItemStack.CODEC).orElse(ItemStack.EMPTY);
+                int count = entry.getIntOr("Count", stack.getCount());
+                inventory.setStackInSlotSilently(slot, stack.copyWithCount(count));
+            }
+        });
     }
 
     private void writeMachineData(ValueOutput output) {
@@ -576,12 +605,16 @@ public class VendingMachineBlockEntity extends BlockEntity {
     }
 
     private void readMachineData(ValueInput input) {
-        maxStockStackSize = Math.max(64, input.getIntOr("MaxStockStackSize", DEFAULT_STOCK_STACK_LIMIT));
-        signPreset = Math.floorMod(input.getIntOr("SignPreset", 0), SIGN_PRESET_COUNT);
-        ownerName = input.getStringOr("OwnerName", "");
-        String uuid = input.getStringOr("OwnerUUID", "");
-        try { ownerUuid = uuid.isBlank() ? null : UUID.fromString(uuid); }
-        catch (IllegalArgumentException ignored) { ownerUuid = null; }
+        maxStockStackSize = input.getIntOr("MaxStockStackSize", maxStockStackSize);
+        signPreset = Math.floorMod(input.getIntOr("SignPreset", signPreset), SIGN_PRESET_COUNT);
+        ownerName = input.getStringOr("OwnerName", ownerName);
+        input.getString("OwnerUUID").ifPresent(uuid -> {
+            try {
+                ownerUuid = uuid.isBlank() ? null : UUID.fromString(uuid);
+            } catch (IllegalArgumentException ignored) {
+                ownerUuid = null;
+            }
+        });
         readInventory(input, "ConfigInventory", configInventory);
         readInventory(input, "StockInventory", stockInventory);
         readInventory(input, "OutputInventory", outputInventory);
